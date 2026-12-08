@@ -18,11 +18,12 @@ ap.add_argument("clip")
 ap.add_argument("--at", type=float, default=0.3, help="seconds into the clip (use the clip's @ start)")
 ap.add_argument("--out", required=True)
 ap.add_argument("--box", help="x,y,w,h to draw for checking")
+ap.add_argument("--rotate", choices=["cw", "ccw", "180"], help="same rotation as make_edit.py --rotate")
 a = ap.parse_args()
 
 raw = os.path.join(tempfile.mkdtemp(), "f.png")
 subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{a.at:.3f}", "-i", a.clip,
-                "-vf", ",".join(base_filters(is_hdr(a.clip))), "-frames:v", "1", raw], check=True)
+                "-vf", ",".join(base_filters(is_hdr(a.clip), a.rotate)), "-frames:v", "1", raw], check=True)
 img = cv2.resize(cv2.imread(raw), (720, 1280))
 h, w = img.shape[:2]
 for i in range(1, 10):

@@ -48,6 +48,9 @@ Then decide:
 - Drop clips that are blurry, badly lit, or off-topic.
 - **Use only as many clips as the edit needs.** Work out the shot count first (length ÷ shot length at the song's tempo; e.g. 22 s at 76 BPM chill = 7 shots) and pick that many of the best, most varied clips. Don't try to fit every clip in. When there are many clips (10+), choose from one mid-clip thumbnail per clip on a single sheet instead of full frame grids, and only grid the few you'll use if start points matter.
 - "Don't change the visuals" means `--grade none` (colors as filmed).
+- **Sideways clips**: cameras that don't record orientation (e.g. Sony `C00xx.MP4` files) save vertical shots as landscape with no rotation flag, so they look sideways in the thumbnails (floor on the left or right). Turn them upright with `--rotate a.MP4,b.MP4=ccw` (or `cw`/`180`), and pass `--rotate` to `pick_box.py` too. Check the direction on one frame first (floor at the bottom). Truly horizontal clips get center-cropped to 9:16, which keeps about a third of the frame.
+- **Clips that start on a pan**: many handheld clips begin with a blurry sweep before reaching the subject. Check the preview, then set `@` start points from a 2-frames-per-second timeline of the offending clips. Drop long walk-around clips where the subject only flashes by.
+- **If the user asks you to pick the song**: don't download commercial music (piracy, and TikTok may mute it). Use Creative Commons music that allows use in videos (CC BY, CC BY-SA or CC0; not ND or NC) from artists who really release under CC, such as Broke For Free (chillwave, on archive.org; search `https://archive.org/advancedsearch.php`). Ignore archive.org uploads labeled "public domain" that are clearly commercial albums (vinyl rips etc.). The user's taste so far: dreamy midtempo chillwave / synth around 76–96 BPM (Warmpop by ESPRIT 空想 & George Clanton, 89 BPM). Tell them the credit line the license needs.
 
 ## 4. Run the edit
 
@@ -87,7 +90,7 @@ Afterwards check `tracking` in the script output: `track_lost_fraction` above ~0
 
 iPhone clips are usually 4K HDR (HLG); the script detects HDR and tone-maps it to normal SDR so it doesn't look washed out on TikTok. Note that a plain ffmpeg frame grab of HLG footage (like the step-3 grids) looks duller and cooler than the real colors; the tone-mapped edit shows warm light (sunsets, wood) as warm, which is correct.
 
-Output matches the clips by default (`--res auto --fps auto`): 4K clips give a 2160×3840 video, 60 fps clips give 60 fps. Force a format with `--res 4k|1080` and `--fps 60|30`. A 16 s edit from 4K60 clips takes ~2–3 min to render at 4K60, ~7 min with stabilization and tracking on (about 1 and 2 min at 1080p30). Run long renders in the background.
+Output matches the clips by default (`--res auto --fps auto`): 4K clips give a 2160×3840 video, and the frame rate stays in the camera's family (24/25/30/50/60; 25 fps camera footage stays 25, since converting 25→30 stutters). Force a format with `--res 4k|1080` and `--fps 24|25|30|50|60`. A 16 s edit from 4K60 clips takes ~2–3 min to render at 4K60, ~7 min with stabilization and tracking on (about 1 and 2 min at 1080p30). Run long renders in the background.
 
 What it does: finds the beats, picks the loudest bar-aligned section of the song (or starts at `--start`), plans shots (hook 4 beats → 2-beat shots, 1-beat shots on the hardest hits → 4-beat closing shot on the hook clip), cuts each clip on the frame grid so nothing drifts, center-crops to 9:16, adds a slow push-in to every shot (`--zoom 0` turns it off if the footage already moves a lot), and grades.
 

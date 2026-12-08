@@ -54,7 +54,9 @@ def probe_format(path):
     w, h, rate = int(out[0]), int(out[1]), out[2]
     num, _, den = rate.partition("/")
     fps = float(num) / float(den or 1) if float(den or 1) else 30
-    return ("4k" if min(w, h) >= 2160 else "1080"), (60 if fps >= 50 else 30)
+    # Keep the camera's own rate family: 24/25/30 (and 50/60) — converting 25 -> 30 makes motion stutter.
+    std = [24, 25, 30, 50, 60]
+    return ("4k" if min(w, h) >= 2160 else "1080"), min(std, key=lambda s: abs(s - fps))
 # Bold font for --hook-text. On Windows the drive colon must be escaped inside ffmpeg filters.
 FONT = ("C\\:/Windows/Fonts/arialbd.ttf" if os.name == "nt"
         else "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
@@ -124,9 +126,14 @@ def is_hdr(path):
     return t in ("arib-std-b67", "smpte2084")
 
 
-def base_filters(hdr):
-    """fps, HDR tone-map, fill + center-crop to the 9:16 working size."""
+ROTATIONS = {"cw": "transpose=1", "ccw": "transpose=2", "180": "transpose=1,transpose=1"}
+
+
+def base_filters(hdr, rotate=None):
+    """fps, rotation, HDR tone-map, fill + center-crop to the 9:16 working size."""
     vf = [f"fps={FPS}"]
+    if rotate:  # cameras that don't record orientation (e.g. Sony) save vertical shots sideways
+        vf.append(ROTATIONS[rotate])
     if hdr:
         vf += [f"scale={PW}:{PH}:force_original_aspect_ratio=increase", TONEMAP]
     vf += [f"scale={PW}:{PH}:force_original_aspect_ratio=increase", f"crop={PW}:{PH}", "setsar=1"]
@@ -204,13 +211,13 @@ def track_and_crop(src, out, box, zoom):
     return lost / max(1, len(c))
 
 
-def prep_clip(clip, t_from, t_len, hdr, stab, box, track_zoom, tmp, tag):
+def prep_clip(clip, t_from, t_len, hdr, stab, box, track_zoom, tmp, tag, rotate=None):
     """Make a 30 fps, SDR, 9:16 working copy of `clip` (t_from .. t_from+t_len),
     stabilized/tracked if asked. Only the part the edit uses is processed, to keep it fast."""
     cur = os.path.join(tmp, f"{tag}_a.mp4")
     hw = ["-hwaccel", "cuda"] if ENCODER == "gpu" else []  # GPU decoding of 4K HEVC phone video
     encode([*hw, "-ss", f"{t_from:.3f}", "-t", f"{t_len:.3f}", "-i", clip,
-            "-vf", ",".join(base_filters(hdr))], cur)
+            "-vf", ",".join(base_filters(hdr, rotate))], cur)
     info = {}
     if stab:
         # Relative .trf name + cwd=tmp: a full Windows path (C:\...) would break the filter syntax.
@@ -380,7 +387,10 @@ def main():
                     help="how tight the tracked framing is (1.2 loose .. 2.0 tight)")
     ap.add_argument("--res", choices=["auto", *RESOLUTIONS], default="auto",
                     help="output resolution; auto = match the clips (best clip wins)")
-    ap.add_argument("--fps", choices=["auto", "30", "60"], default="auto",
+    ap.add_argument("--rotate", action="append", default=[], metavar="CLIP=cw|ccw|180",
+                    help="rotate a sideways clip upright before cropping. Repeatable; CLIP may be a "
+                         "comma-separated list, e.g. --rotate a.mp4,b.mp4=ccw")
+    ap.add_argument("--fps", choices=["auto", "24", "25", "30", "50", "60"], default="auto",
                     help="output frame rate; auto = match the clips")
     ap.add_argument("--encoder", choices=["auto", "cpu", "gpu"], default="auto",
                     help="gpu = NVIDIA NVENC (much faster for 4K); auto = gpu if it works, else cpu")
@@ -415,6 +425,13 @@ def main():
         clips.append(path)
         cursor[path] = float(at) if at else a.skip
     first_start = dict(cursor)
+    rotations = {}
+    for r in a.rotate:
+        names, _, how = r.rpartition("=")
+        if how not in ROTATIONS or not names:
+            sys.exit(f"bad --rotate {r!r}: use CLIP=cw|ccw|180")
+        for name in names.split(","):
+            rotations[os.path.basename(name.partition("@")[0])] = how
     tracks = {}
     for t in a.track:
         name, _, nums = t.partition("=")
@@ -468,7 +485,8 @@ def main():
         i, c = i_c
         span = max(pc[-1][0] + pc[-1][1] / FPS for cc, pc in assign if cc == c) - first_start[c] + 0.5
         return c, prep_clip(c, first_start[c], span, is_hdr(c), STABILIZE[a.stabilize],
-                            tracks.get(c), a.track_zoom, tmp, f"clip{i}")
+                            tracks.get(c), a.track_zoom, tmp, f"clip{i}",
+                            rotations.get(os.path.basename(c)))
     preps, prep_info = {}, {}
     with ThreadPoolExecutor(2) as pool:  # two clips at a time; ffmpeg is already multi-threaded
         for c, (path, info) in pool.map(prep, enumerate(dict.fromkeys(x[0] for x in assign))):
